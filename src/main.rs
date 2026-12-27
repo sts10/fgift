@@ -21,6 +21,10 @@ struct Args {
     #[clap(short = 'p', long = "previous")]
     previous_years_file: Option<PathBuf>,
 
+    /// Only consider the first N lines of the previous years file
+    #[clap(long, value_name = "N", requires = "previous_years_file")]
+    lines_back: Option<usize>,
+
     /// Optionally provide file with special requests (assignments that _must_ be made)
     #[clap(short = 's', long = "special")]
     special_requests_file: Option<PathBuf>,
@@ -49,17 +53,18 @@ fn run(opt: Args) -> Result<(), Box<dyn Error>> {
         read_file(&opt.names_file).map_err(|e| format!("{}: {e}", opt.names_file.display()))?;
     let persons = shuffle_persons(make_persons(names));
 
-    let read_lines =
-        |path: &PathBuf| read_by_line(path).map_err(|e| format!("{}: {e}", path.display()));
+    let read_lines = |path: &PathBuf, limit| {
+        read_by_line_with_limit(path, limit).map_err(|e| format!("{}: {e}", path.display()))
+    };
     let special_requests = opt
         .special_requests_file
         .as_ref()
-        .map(read_lines)
+        .map(|path| read_lines(path, None))
         .transpose()?;
     let previous_years_giving = opt
         .previous_years_file
         .as_ref()
-        .map(read_lines)
+        .map(|path| read_lines(path, opt.lines_back))
         .transpose()?
         .unwrap_or_default();
 

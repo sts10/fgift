@@ -35,6 +35,21 @@ mod integration_tests {
     }
 
     #[test]
+    fn limit_history_from_the_top_of_the_file() {
+        let path = PathBuf::from("tests/test-files/previous-years-giving-list-test.txt");
+        let all = read_by_line(&path).unwrap();
+        assert!(read_by_line_with_limit(&path, Some(0)).unwrap().is_empty());
+        assert_eq!(
+            read_by_line_with_limit(&path, Some(2)).unwrap(),
+            ["2017", "Alex gives to Jay"]
+        );
+        assert_eq!(
+            read_by_line_with_limit(&path, Some(all.len() + 1)).unwrap(),
+            all
+        );
+    }
+
+    #[test]
     fn can_read_json_file() {
         let json_file = PathBuf::from("tests/test-files/test-names.json");
         let names = read_file(&json_file).unwrap();

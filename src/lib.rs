@@ -198,8 +198,14 @@ pub fn sort_assignments_alphabetically(mut assignments: Vec<Assignment>) -> Vec<
 }
 
 pub fn read_by_line(file_path: &Path) -> io::Result<Vec<String>> {
+    read_by_line_with_limit(file_path, None)
+}
+
+/// Read and trim lines from the top of the file, stopping at the given limit, if any.
+pub fn read_by_line_with_limit(file_path: &Path, limit: Option<usize>) -> io::Result<Vec<String>> {
     BufReader::new(File::open(file_path)?)
         .lines()
+        .take(limit.unwrap_or(usize::MAX))
         .map(|line| Ok(line?.trim().to_string()))
         .collect()
 }
