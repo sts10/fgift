@@ -19,21 +19,22 @@ pub struct Assignment {
     pub receiver: Person,
 }
 
+/// A failed draw (`Ok(None)`) can be retried. Invalid special requests cannot.
 pub fn find_gift_givers(
     persons: &[Person],               // this is like &Vec<Person>
     previous_years_giving: &[String], // and this is like &Vec<String>, but it's a slice
     special_requests: &Option<Vec<String>>,
-) -> Option<Vec<Assignment>> {
+) -> Result<Option<Vec<Assignment>>, String> {
     // First, handle special requests
     let assignment_pairs_after_special_requests: Vec<Assignment> = match special_requests {
-        Some(requests) => add_special_assignments(persons, requests, Vec::new()),
+        Some(requests) => parse_special_requests(persons, requests)?,
         None => Vec::new(),
     };
-    finish_assignments_consider_previous_years(
+    Ok(finish_assignments_consider_previous_years(
         persons,
         assignment_pairs_after_special_requests,
         previous_years_giving,
-    )
+    ))
 }
 
 fn finish_assignments_consider_previous_years(
@@ -46,7 +47,7 @@ fn finish_assignments_consider_previous_years(
     // assignments
     for giver in persons {
         // Skip givers who were assigned in special requests -- we've already added them to
-        // assignment_pairs in the add_special_assignments function (ugh, yes, this isn't great)
+        // assignment_pairs in parse_special_requests
         if assignment_pairs.iter().any(|pair| &pair.giver == giver) {
             continue;
         }
@@ -68,33 +69,38 @@ fn finish_assignments_consider_previous_years(
     Some(assignment_pairs)
 }
 
-fn add_special_assignments(
+fn parse_special_requests(
     persons: &[Person],
     special_requests: &[String],
-    existing_assignment_pairs: Vec<Assignment>,
-) -> Vec<Assignment> {
-    let mut new_assignments = existing_assignment_pairs;
-
-    for request_string in special_requests {
-        let request_vec: Vec<&str> = request_string.split(" gives to ").collect();
-        let request_giver_name = request_vec[0].to_string();
-        let request_receiver_name = request_vec[1].to_string();
-
-        let this_giver: Option<&Person> = persons.iter().find(|n| n.name == request_giver_name);
-        let this_receiver: Option<&Person> =
-            persons.iter().find(|n| n.name == request_receiver_name);
-        match (this_giver, this_receiver) {
-            (Some(g), Some(r)) => new_assignments.push(Assignment {
-                giver: g.clone(),
-                receiver: r.clone(),
-            }),
-            _ => panic!(
-                "Found a name in submitted special request file that I could not also find in the submitted names CSV file. Please check spelling and capitalization of names in both files."
-            ),
+) -> Result<Vec<Assignment>, String> {
+    let mut assignments: Vec<Assignment> = Vec::new();
+    for (index, request) in special_requests.iter().enumerate() {
+        let line = index + 1;
+        let (giver, receiver) = request.split_once(" gives to ").ok_or_else(|| {
+            format!("Special request on line {line}: expected 'giver gives to receiver'")
+        })?;
+        let lookup = |name: &str| {
+            persons
+                .iter()
+                .find(|p| p.name == name)
+                .cloned()
+                .ok_or_else(|| {
+                    format!("Special request on line {line}: {name:?} not found in the names file")
+                })
         };
+        let giver = lookup(giver)?;
+        let receiver = lookup(receiver)?;
+        if assignments
+            .iter()
+            .any(|a| a.giver == giver || a.receiver == receiver)
+        {
+            return Err(format!(
+                "Special request on line {line}: repeated giver or receiver"
+            ));
+        }
+        assignments.push(Assignment { giver, receiver });
     }
-
-    new_assignments
+    Ok(assignments)
 }
 
 fn find_receiver_for(
@@ -192,18 +198,8 @@ pub fn sort_assignments_alphabetically(mut assignments: Vec<Assignment>) -> Vec<
 }
 
 pub fn read_by_line(file_path: &Path) -> io::Result<Vec<String>> {
-    let mut vec = Vec::new();
-    let f = File::open(file_path)?;
-
-    let file = BufReader::new(&f);
-    for line in file.lines() {
-        match line {
-            Ok(l) => vec.push(l.trim().to_string()),
-            Err(e) => {
-                eprintln!("Error reading a line in file: {}", e);
-                return Err(e);
-            }
-        }
-    }
-    Ok(vec)
+    BufReader::new(File::open(file_path)?)
+        .lines()
+        .map(|line| Ok(line?.trim().to_string()))
+        .collect()
 }
