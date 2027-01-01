@@ -1,3 +1,6 @@
+# v0.3.11 
+* Merges #9, handling various invalid inputs smoother.
+
 # v0.3.9 
 * Fresh release using new version of cargo-dist (v0.30.2).
 
