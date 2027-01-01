@@ -1,3 +1,6 @@
+# v0.3.12
+* Updates rand crate dependency 
+
 # v0.3.11 
 * Merges #9, handling various invalid inputs smoother.
 
