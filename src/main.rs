@@ -1,10 +1,12 @@
 use crate::reader::read_file;
 use clap::Parser;
 use fgift::*;
+use std::error::Error;
+use std::io::{self, Write};
 use std::path::PathBuf;
+use std::process::ExitCode;
 pub mod writer;
 use crate::writer::create_destination;
-use crate::writer::write_to;
 
 /// Family Gift List Maker
 #[derive(Parser, Debug)]
@@ -32,79 +34,83 @@ struct Args {
     names_file: PathBuf,
 }
 
-fn main() {
-    let opt = Args::parse();
-
-    // We can accept CSV or JSON. Figure out which we received by looking at the file extension
-    let names: Vec<Vec<String>> = read_file(&opt.names_file);
-
-    let persons = make_persons(names);
-    let persons = shuffle_persons(persons);
-
-    let special_requests: Option<Vec<String>> =
-        opt.special_requests_file.as_ref().map(|file_path| {
-            read_by_line(file_path).expect("Unable to read a line in the special requests file.")
-        });
-
-    // I should probably make this an Option too, but it's more cumbersome than with
-    // special_requests
-    let previous_years_giving: Vec<String> = match &opt.previous_years_file {
-        Some(file_path) => {
-            read_by_line(file_path).expect("Unable to read a line in the previous_years_file")
+fn main() -> ExitCode {
+    match run(Args::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("fgift: {error}");
+            ExitCode::FAILURE
         }
-        None => vec![],
+    }
+}
+
+fn run(opt: Args) -> Result<(), Box<dyn Error>> {
+    let names =
+        read_file(&opt.names_file).map_err(|e| format!("{}: {e}", opt.names_file.display()))?;
+    let persons = shuffle_persons(make_persons(names));
+
+    let read_lines =
+        |path: &PathBuf| read_by_line(path).map_err(|e| format!("{}: {e}", path.display()));
+    let special_requests = opt
+        .special_requests_file
+        .as_ref()
+        .map(read_lines)
+        .transpose()?;
+    let previous_years_giving = opt
+        .previous_years_file
+        .as_ref()
+        .map(read_lines)
+        .transpose()?
+        .unwrap_or_default();
+
+    if opt.verbose >= 2 {
+        writeln!(io::stdout(), "Parameters received: {:?}", opt)?;
+    }
+
+    let assignment_pairs = loop {
+        if let Some(pairs) = find_gift_givers(&persons, &previous_years_giving, &special_requests)?
+        {
+            break pairs;
+        }
+        if opt.verbose >= 2 {
+            eprintln!(
+                "\n------------------\nGot a bad solution. Going to try again.\n------------------\n"
+            );
+        }
     };
 
-    let output_dest = create_destination(&opt.output);
+    if !verify_assignments(&persons, &assignment_pairs) {
+        return Err("Unable to verify that everyone gives and receives.".into());
+    }
+
+    // Only open or truncate the output after all input and assignments have been checked.
+    let path = opt.output.as_deref();
+    let output_error = |e| format!("{}: {e}", path.unwrap_or("stdout"));
+    let Some(mut dest) = create_destination(path).map_err(output_error)? else {
+        return Ok(());
+    };
+
+    if opt.verbose >= 1 {
+        writeln!(
+            io::stdout(),
+            "Assignments have been verified ({} persons, {} assignment pairs, and all give and all receive)\n",
+            persons.len(),
+            assignment_pairs.len()
+        )?;
+    }
+
+    // Sort list alphabetically to cover evidence of special requests
+    for assignment in sort_assignments_alphabetically(assignment_pairs) {
+        writeln!(
+            dest,
+            "{} gives to {}",
+            assignment.giver.name, assignment.receiver.name
+        )
+        .map_err(output_error)?;
+    }
 
     if opt.verbose >= 2 {
-        println!("Parameters received: {:?}", opt);
+        writeln!(io::stdout(), "------------------\nDone!")?;
     }
-
-    // loop until we get a good solution
-    loop {
-        match find_gift_givers(&persons, &previous_years_giving, &special_requests) {
-            Some(assignment_pairs) => {
-                // Verify that everyone gives and everyone receives.
-                // This line will panic the entire program if assignments fail verification,
-                // which is the desired result in this case.
-                assert!(
-                    verify_assignments(&persons, &assignment_pairs),
-                    "Was unable to verify that everyone gives and receives. Something wrong with inputs or code."
-                );
-                // If we made it here, we know the assignments were verified as good
-                if opt.verbose >= 1 {
-                    println!(
-                        "Assignments have been verified ({} persons, {} assignment pairs, and all give and all receive)\n",
-                        persons.len(),
-                        assignment_pairs.len()
-                    );
-                }
-
-                // Sort list alphabetically to cover evidence of special requests
-                for assignment in sort_assignments_alphabetically(assignment_pairs) {
-                    write_to(
-                        &output_dest,
-                        format!(
-                            "{} gives to {}",
-                            assignment.giver.name, assignment.receiver.name
-                        ),
-                    )
-                    .expect("Error writing to output");
-                }
-                break;
-            }
-            None => {
-                if opt.verbose >= 2 {
-                    eprintln!(
-                        "\n------------------\nGot a bad solution. Going to try again.\n------------------\n"
-                    );
-                }
-                continue;
-            }
-        };
-    }
-    if opt.verbose >= 2 {
-        println!("------------------\nDone!");
-    }
+    Ok(())
 }
