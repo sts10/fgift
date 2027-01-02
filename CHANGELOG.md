@@ -1,3 +1,6 @@
+# v0.3.13 
+* Adds optional parameter to limit the number of lines that FGift reads into a provided previous giving text file (#8).
+
 # v0.3.12
 * Updates rand crate dependency 
 
