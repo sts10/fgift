@@ -57,6 +57,35 @@ fn reports_unreadable_optional_files_and_unwritable_output() {
 }
 
 #[test]
+fn lines_back_requires_a_previous_years_file() {
+    with_files("missing-history", |dir| {
+        let output = run(dir, &["--lines-back", "2", "names.csv"], b"");
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--previous"));
+    });
+}
+
+#[test]
+fn lines_back_only_reads_the_requested_lines() {
+    with_files("history", |dir| {
+        fs::write(dir.join("history.txt"), b"2025\n\n\xff\n").unwrap();
+        let draw = |limit| {
+            run(
+                dir,
+                &["-p", "history.txt", "--lines-back", limit, "names.csv"],
+                b"",
+            )
+        };
+        assert!(draw("2").status.success());
+        assert_error(draw("3"), "history.txt");
+        assert_error(
+            run(dir, &["-p", "history.txt", "names.csv"], b""),
+            "history.txt",
+        );
+    });
+}
+
+#[test]
 fn invalid_special_requests_leave_existing_output_untouched() {
     with_files("requests", |dir| {
         let output = dir.join("gifts.txt");
