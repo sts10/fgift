@@ -19,6 +19,8 @@ Options:
           or two count
   -p, --previous <PREVIOUS_YEARS_FILE>
           Optionally provide file with previous years giving
+      --lines-back <N>
+          Only consider the first N lines of the previous years file
   -s, --special <SPECIAL_REQUESTS_FILE>
           Optionally provide file with special requests (assignments that _must_ be made)
   -o, --output <OUTPUT>
@@ -127,6 +129,8 @@ FGift is a command-line tool. It must also take a NAMES file, but there are othe
 As shown in the above examples, in addition to the required NAMES file, users can also provide (a) a text file of who has given to who in previous years, if you want to avoid reassignments, and/or (b) a file with special requests, which will be fulfilled as specified. 
 
 Both of these optional files should look just like the output text (i.e. "Claire gives to Cameron"), with each assignment on its own line.
+
+If avoiding every past assignment leaves too few possible matches, keep the newest assignments at the top of your history file and run `fgift --previous history.txt --lines-back 24 names.csv`. This checks only the first 24 lines, including any headings and blank lines. Leave out `--lines-back` to check the entire file. The limit does not apply to special requests.
 
 ## Notes on randomness in FGift
 For an investigation into how "random" the gift assignments this programs makes, see ["Notes on Randomness" document](./notes-on-randomness.markdown).
